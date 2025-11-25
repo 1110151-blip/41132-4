@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能食譜生成器</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Lucide Icons (用於視覺美化) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* 使用 Inter 字體 */
+        body { font-family: 'Inter', sans-serif; background-color: #f7f9fb; }
+        /* 定義星星閃爍動畫 */
+        @keyframes sparkle {
+            0% { opacity: 0.5; transform: scale(1); }
+            50% { opacity: 1; transform: scale(1.1); }
+            100% { opacity: 0.5; transform: scale(1); }
+        }
+        .sparkle-icon { animation: sparkle 1.5s infinite; }
+        .recipe-output { white-space: pre-wrap; } /* 保持 LLM 輸出的格式 */
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen flex justify-center items-start">
+    <div class="w-full max-w-4xl bg-white shadow-2xl rounded-xl p-6 md:p-10">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-extrabold text-blue-700 mb-2 flex items-center justify-center">
+                <i data-lucide="chef-hat" class="w-8 h-8 mr-3"></i>
+                智能食譜生成器
+            </h1>
+            <p class="text-gray-500">輸入您的食材，讓 Gemini 為您創造美味佳餚！</p>
+        </header>
+
+        <!-- 輸入區塊 -->
+        <div class="mb-8 p-6 bg-blue-50 rounded-lg border border-blue-200">
+            <label for="ingredients" class="block text-lg font-semibold text-gray-700 mb-2">
+                您的食材清單 (請用逗號分隔)：
+            </label>
+            <textarea id="ingredients" rows="3" class="w-full p-3 border border-blue-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150 shadow-sm" placeholder="例如：雞肉, 西蘭花, 白飯, 醬油, 蔥"></textarea>
+            <button id="generateRecipeBtn" class="mt-4 w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700 transition duration-200 flex items-center justify-center shadow-md shadow-blue-300">
+                <i data-lucide="sparkles" class="w-5 h-5 mr-2 sparkle-icon"></i>
+                生成食譜
+            </button>
+        </div>
+
+        <!-- 輸出區塊 -->
+        <div class="mb-8">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2 flex items-center">
+                <i data-lucide="book-open-text" class="w-6 h-6 mr-2 text-blue-600"></i>
+                食譜詳情
+            </h2>
+            <div id="recipeOutput" class="recipe-output p-4 bg-gray-50 border border-gray-200 rounded-lg text-gray-700 min-h-[150px]">
+                <!-- 食譜內容將顯示在這裡 -->
+                請輸入食材並點擊「生成食譜」。
+            </div>
+            
+            <!-- 結構化分析按鈕 -->
+            <button id="analyzeRecipeBtn" class="mt-4 w-full bg-green-600 text-white py-3 rounded-lg font-bold hover:bg-green-700 transition duration-200 flex items-center justify-center shadow-md shadow-green-300 disabled:opacity-50" disabled>
+                <i data-lucide="atom" class="w-5 h-5 mr-2"></i>
+                ✨ 分析食譜並取得結構化數據
+            </button>
+        </div>
+
+        <!-- 結構化分析結果區塊 -->
+        <div id="analysisSection" class="hidden">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2 flex items-center">
+                <i data-lucide="bar-chart-3" class="w-6 h-6 mr-2 text-green-600"></i>
+                結構化分析結果
+            </h2>
+            <div id="analysisOutput" class="p-4 bg-green-50 border border-green-200 rounded-lg text-gray-700">
+                <!-- 結構化數據將顯示在這裡 -->
+            </div>
+        </div>
+
+        <!-- 訊息/加載指示器 -->
+        <div id="messageBox" class="text-center text-sm text-red-500 mt-4 hidden p-3 bg-red-100 border border-red-300 rounded"></div>
+        <div id="loadingIndicator" class="text-center text-sm text-blue-500 mt-4 hidden">
+            <svg class="animate-spin h-5 w-5 mr-3 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span id="loadingText">正在生成食譜...</span>
+        </div>
+
+    </div>
+
+    <script type="module">
+        // 初始化 Lucide Icons
+        lucide.createIcons();
+
+        // LLM API 相關配置
+        const apiKey = ""; // Canvas 將在運行時自動提供金鑰
+        const modelName = 'gemini-2.5-flash-preview-09-2025';
+
+        // DOM 元素
+        const ingredientsInput = document.getElementById('ingredients');
+        const generateRecipeBtn = document.getElementById('generateRecipeBtn');
+        const analyzeRecipeBtn = document.getElementById('analyzeRecipeBtn');
+        const recipeOutput = document.getElementById('recipeOutput');
+        const analysisSection = document.getElementById('analysisSection');
+        const analysisOutput = document.getElementById('analysisOutput');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const loadingText = document.getElementById('loadingText');
+        const messageBox = document.getElementById('messageBox');
+
+        let currentGeneratedRecipe = "";
+
+        /**
+         * 顯示訊息
+         * @param {string} message - 要顯示的訊息
+         * @param {string} type - 訊息類型 ('error' 或 'info')
+         */
+        function showMessage(message, type = 'error') {
+            messageBox.textContent = message;
+            messageBox.className = `text-center text-sm mt-4 p-3 border rounded ${
+                type === 'error' ? 'text-red-500 bg-red-100 border-red-300' : 'text-blue-500 bg-blue-100 border-blue-300'
+            }`;
+            messageBox.style.display = 'block';
+        }
+
+        /**
+         * 隱藏訊息
+         */
+        function hideMessage() {
+            messageBox.style.display = 'none';
+        }
+
+        /**
+         * 執行 LLM API 呼叫的重試邏輯
+         * @param {string} apiUrl - API URL
+         * @param {object} payload - API 酬載
+         * @param {number} maxRetries - 最大重試次數
+         * @returns {Promise<object>} - 成功時的 JSON 回應
+         */
+        async function fetchWithRetry(apiUrl, payload, maxRetries = 3) {
+            for (let attempt = 0; attempt < maxRetries; attempt++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        // 如果狀態碼不是 2xx，拋出錯誤，讓重試邏輯處理
+                        const errorBody = await response.json();
+                        throw new Error(`API 錯誤: ${response.status} - ${JSON.stringify(errorBody)}`);
+                    }
+
+                    return await response.json();
+                } catch (error) {
+                    console.error(`嘗試 ${attempt + 1} 失敗:`, error);
+                    if (attempt === maxRetries - 1) {
+                        throw new Error('LLM 服務重試失敗。請稍後再試。');
+                    }
+                    // 實施指數退避 (1s, 2s, 4s)
+                    const delay = Math.pow(2, attempt) * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        }
+
+
+        // --- ✨ Feature 1: 食譜生成 (純文字輸出) ---
+        generateRecipeBtn.addEventListener('click', async () => {
+            hideMessage();
+            analysisSection.classList.add('hidden');
+            analyzeRecipeBtn.disabled = true;
+            recipeOutput.textContent = '正在為您構思食譜...';
+            currentGeneratedRecipe = "";
+
+            const ingredients = ingredientsInput.value.trim();
+            if (!ingredients) {
+                showMessage('請先輸入食材清單。');
+                recipeOutput.textContent = '請輸入食材並點擊「生成食譜」。';
+                return;
+            }
+
+            loadingText.textContent = '正在生成食譜，請稍候...';
+            loadingIndicator.style.display = 'flex';
+            generateRecipeBtn.disabled = true;
+
+            try {
+                const systemPrompt = "你是一位專業且富有創意的廚師。根據提供的食材，生成一個完整的食譜。輸出必須包含食譜名稱、所需份量、準備時間、烹飪時間，以及詳細的步驟說明。請以清晰、分段的中文文字格式呈現，不使用任何 JSON 或 Markdown 區塊。";
+                const userQuery = `請使用以下食材創作一個食譜：${ingredients}`;
+
+                const payload = {
+                    contents: [{ parts: [{ text: userQuery }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                };
+
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+                const result = await fetchWithRetry(apiUrl, payload);
+                const text = result.candidates?.[0]?.content?.parts?.[0]?.text || '無法生成食譜。';
+
+                currentGeneratedRecipe = text;
+                recipeOutput.textContent = text;
+                analyzeRecipeBtn.disabled = false; // 啟用分析按鈕
+
+            } catch (error) {
+                console.error('食譜生成失敗:', error);
+                showMessage(error.message);
+                recipeOutput.textContent = '食譜生成失敗。請檢查您的連線或稍後再試。';
+                analyzeRecipeBtn.disabled = true;
+            } finally {
+                loadingIndicator.style.display = 'none';
+                generateRecipeBtn.disabled = false;
+            }
+        });
+
+
+        // --- ✨ Feature 2: 結構化分析 (JSON 輸出) ---
+        analyzeRecipeBtn.addEventListener('click', async () => {
+            if (!currentGeneratedRecipe) {
+                showMessage('請先生成食譜。');
+                return;
+            }
+
+            hideMessage();
+            analysisSection.classList.remove('hidden');
+            analysisOutput.innerHTML = '<p class="text-center text-green-700">正在分析食譜並提取結構化數據...</p>';
+
+            loadingText.textContent = '正在分析結構化數據...';
+            loadingIndicator.style.display = 'flex';
+            analyzeRecipeBtn.disabled = true;
+
+            try {
+                const systemPrompt = "你是一位數據分析師。請從提供的食譜文字中提取關鍵的烹飪數據和健康筆記，並將結果嚴格地以指定的 JSON 格式輸出。";
+                const userQuery = `分析以下食譜並提取數據：\n\n${currentGeneratedRecipe}`;
+
+                const payload = {
+                    contents: [{ parts: [{ text: userQuery }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: {
+                            type: "OBJECT",
+                            properties: {
+                                "recipeName": { "type": "STRING", "description": "食譜的名稱" },
+                                "prepTime": { "type": "STRING", "description": "準備時間 (例如: 15分鐘)" },
+                                "cookTime": { "type": "STRING", "description": "烹飪時間 (例如: 30分鐘)" },
+                                "totalTime": { "type": "STRING", "description": "總共時間 (例如: 45分鐘)" },
+                                "healthNotes": { "type": "ARRAY", "description": "關於食譜的健康或營養簡短提示。", "items": { "type": "STRING" } }
+                            },
+                            required: ["recipeName", "prepTime", "cookTime", "healthNotes"]
+                        }
+                    }
+                };
+
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+                const result = await fetchWithRetry(apiUrl, payload);
+
+                const jsonText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!jsonText) throw new Error('無法獲得結構化回應。');
+
+                const parsedJson = JSON.parse(jsonText);
+                
+                // 渲染結果
+                let html = `<div class="space-y-4">`;
+                html += `<p><span class="font-bold text-lg text-green-800">食譜名稱:</span> ${parsedJson.recipeName}</p>`;
+                html += `<div class="grid grid-cols-3 gap-4 text-center border-t border-b py-3 mb-4">`;
+                html += `<div><p class="font-medium text-gray-600">準備時間</p><p class="text-xl font-extrabold text-blue-600">${parsedJson.prepTime}</p></div>`;
+                html += `<div><p class="font-medium text-gray-600">烹飪時間</p><p class="text-xl font-extrabold text-blue-600">${parsedJson.cookTime}</p></div>`;
+                html += `<div><p class="font-medium text-gray-600">總共時間</p><p class="text-xl font-extrabold text-blue-600">${parsedJson.totalTime || 'N/A'}</p></div>`;
+                html += `</div>`;
+                
+                html += `<p class="font-bold text-green-800 mb-2">健康/營養提示:</p>`;
+                html += `<ul class="list-disc list-inside space-y-1 pl-4">`;
+                parsedJson.healthNotes.forEach(note => {
+                    html += `<li class="text-gray-700">${note}</li>`;
+                });
+                html += `</ul>`;
+                html += `</div>`;
+
+                analysisOutput.innerHTML = html;
+
+            } catch (error) {
+                console.error('結構化分析失敗:', error);
+                showMessage(`結構化分析失敗：${error.message}`);
+                analysisOutput.innerHTML = '<p class="text-red-500">結構化數據提取失敗。請確保食譜內容完整。</p>';
+            } finally {
+                loadingIndicator.style.display = 'none';
+                analyzeRecipeBtn.disabled = false;
+            }
+        });
+
+        // 頁面載入時確保圖標被渲染
+        window.addEventListener('load', () => {
+            lucide.createIcons();
+        });
+
+    </script>
+</body>
+</html>
